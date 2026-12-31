@@ -32,6 +32,7 @@ namespace Alyona.Lib.Configuration
             {
                 _tokens = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
                 _isLoaded = true;
+                Save();
                 return;
             }
 

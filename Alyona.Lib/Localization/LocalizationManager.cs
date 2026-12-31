@@ -13,22 +13,51 @@ namespace Alyona.Lib.Localization
         private string _languageCode;
         private bool _isInitialized;
 
-        public LocalizationManager(string fileName, string languageCode)
+        private static readonly JsonSerializerOptions JsonOptions = new()
         {
-            _fileName = fileName ?? throw new ArgumentNullException(nameof(fileName));
+            WriteIndented = true,
+            PropertyNameCaseInsensitive = true
+        };
+
+        public LocalizationManager(string localizationDirectory, string fileName, string languageCode)
+        {
+            if (string.IsNullOrWhiteSpace(localizationDirectory))
+                throw new ArgumentException("The directory path cannot be empty.", nameof(localizationDirectory));
+
+            if (string.IsNullOrWhiteSpace(fileName))
+                throw new ArgumentException("The file name cannot be empty.", nameof(fileName));
+
+            Directory.CreateDirectory(localizationDirectory);
+            _fileName = Path.Combine(localizationDirectory, fileName);
             _languageCode = languageCode ?? throw new ArgumentNullException(nameof(languageCode));
         }
 
         public void Initialize()
         {
             if (!File.Exists(_fileName))
-                throw new FileNotFoundException("Localization file not found.", _fileName);
-
-            string json = File.ReadAllText(_fileName, Encoding.UTF8);
-            _localizationModel = JsonSerializer.Deserialize<LocalizationFileModel>(json, new JsonSerializerOptions
             {
-                PropertyNameCaseInsensitive = true
-            }) ?? throw new InvalidOperationException("Failed to deserialize the localization file.");
+                _localizationModel = new LocalizationFileModel
+                {
+                    MainLanguageCode = _languageCode,
+                    Localizations =
+                    [
+                        new LocalizationModel
+                        {
+                            LanguageCode = _languageCode,
+                            DictionaryOfPhrases = new Dictionary<long, string>()
+                        }
+                    ]
+                };
+
+                string defaultJson = JsonSerializer.Serialize(_localizationModel, JsonOptions);
+                WriteAllTextSafe(_fileName, defaultJson);
+            }
+            else
+            {
+                string json = File.ReadAllText(_fileName, Encoding.UTF8);
+                _localizationModel = JsonSerializer.Deserialize<LocalizationFileModel>(json, JsonOptions)
+                    ?? throw new InvalidOperationException("Failed to deserialize the localization file.");
+            }
 
             _languagesMap.Clear();
             foreach (var loc in _localizationModel.Localizations)
@@ -108,6 +137,23 @@ namespace Alyona.Lib.Localization
         {
             EnsureInitialized();
             return _languagesMap.Keys;
+        }
+
+        private static void WriteAllTextSafe(string filePath, string content)
+        {
+            string tempPath = $"{filePath}.{Guid.NewGuid():N}.tmp";
+
+            try
+            {
+                File.WriteAllText(tempPath, content, Encoding.UTF8);
+                File.Move(tempPath, filePath, overwrite: true);
+            }
+            catch
+            {
+                if (File.Exists(tempPath))
+                    File.Delete(tempPath);
+                throw;
+            }
         }
 
         private void EnsureInitialized()
